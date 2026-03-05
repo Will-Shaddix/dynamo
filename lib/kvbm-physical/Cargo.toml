@@ -31,6 +31,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 validator = { workspace = true }
+libc = { workspace = true }
+nix = { version = "0.31.2", features = ["uio", "fs"] }
 
 [features]
 default = []

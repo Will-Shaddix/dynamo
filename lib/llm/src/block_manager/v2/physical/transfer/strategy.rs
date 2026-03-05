@@ -170,40 +170,63 @@ fn select_direct_strategy(
         // Device ↔ Device - direct CUDA
         (Device(_), Device(_)) => TransferPlan::Direct(CudaAsyncD2D),
 
-        // Host ↔ Disk - direct NIXL
-        (System, Disk(_)) | (Pinned, Disk(_)) => TransferPlan::Direct(NixlWrite),
-        (Disk(_), System) | (Disk(_), Pinned) => TransferPlan::Direct(NixlReadFlipped),
-
-        // Disk ↔ Disk - NIXL doesn't seem to support direct transfers here.
-        // Leaving this as two-hop for now.
-        (Disk(_), Disk(_)) => TransferPlan::TwoHop {
-            first: NixlReadFlipped,
-            bounce_location: Pinned,
-            second: NixlWrite,
-        },
-
-        // Device ↔ Disk - check GDS capability
-        (Device(_), Disk(_)) => {
-            if capabilities.allows_device_disk_direct() {
-                // Direct GDS transfer
-                TransferPlan::Direct(NixlWrite)
+        // Host ↔ Disk - direct NIXL or POSIX
+        (System, Disk(_)) | (Pinned, Disk(_)) => {
+            if capabilities.use_posix_disk() {
+                TransferPlan::Direct(PosixWrite)
             } else {
-                // Stage through host: Device → Pinned → Disk
+                TransferPlan::Direct(NixlWrite)
+            }
+        }
+        (Disk(_), System) | (Disk(_), Pinned) => {
+            if capabilities.use_posix_disk() {
+                TransferPlan::Direct(PosixRead)
+            } else {
+                TransferPlan::Direct(NixlReadFlipped)
+            }
+        }
+
+        // Disk ↔ Disk - NIXL or POSIX via Host
+        (Disk(_), Disk(_)) => {
+            if capabilities.use_posix_disk() {
                 TransferPlan::TwoHop {
-                    first: CudaAsyncD2H,
+                    first: PosixRead,
+                    bounce_location: Pinned,
+                    second: PosixWrite,
+                }
+            } else {
+                TransferPlan::TwoHop {
+                    first: NixlReadFlipped,
                     bounce_location: Pinned,
                     second: NixlWrite,
                 }
             }
         }
+
+        // Device ↔ Disk - check GDS capability or use Host staging
+        (Device(_), Disk(_)) => {
+            if capabilities.allows_device_disk_direct() {
+                // Direct GDS transfer via NIXL
+                TransferPlan::Direct(NixlWrite)
+            } else {
+                // Stage through host: Device → Pinned → Disk
+                let second = if capabilities.use_posix_disk() { PosixWrite } else { NixlWrite };
+                TransferPlan::TwoHop {
+                    first: CudaAsyncD2H,
+                    bounce_location: Pinned,
+                    second,
+                }
+            }
+        }
         (Disk(_), Device(_)) => {
             if capabilities.allows_device_disk_direct() {
-                // Direct GDS transfer
+                // Direct GDS transfer via NIXL
                 TransferPlan::Direct(NixlRead)
             } else {
                 // Stage through host: Disk → Pinned → Device
+                let first = if capabilities.use_posix_disk() { PosixRead } else { NixlReadFlipped };
                 TransferPlan::TwoHop {
-                    first: NixlReadFlipped,
+                    first,
                     bounce_location: Pinned,
                     second: CudaAsyncH2D,
                 }

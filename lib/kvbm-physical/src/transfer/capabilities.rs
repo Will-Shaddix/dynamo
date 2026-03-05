@@ -74,6 +74,12 @@ pub struct TransferCapabilities {
     ///
     /// Note: This only affects Device → Remote. Host → Remote is always direct.
     pub allow_gpu_rdma: bool,
+
+    /// Enable POSIX I/O fallback for disk transfers.
+    /// 
+    /// When enabled, host-to-disk transfers will use standard POSIX I/O (pread/pwrite).
+    /// When disabled, it will use NIXL.
+    pub use_posix_disk: bool,
 }
 
 impl TransferCapabilities {
@@ -87,6 +93,7 @@ impl TransferCapabilities {
         Self {
             allow_gds: true,
             allow_gpu_rdma: true,
+            use_posix_disk: true,
         }
     }
 
@@ -151,6 +158,12 @@ impl TransferCapabilities {
         self
     }
 
+    /// Set the POSIX I/O capability.
+    pub fn with_posix(mut self, enabled: bool) -> Self {
+        self.use_posix_disk = enabled;
+        self
+    }
+
     /// Check if a direct path from Device to Disk is allowed.
     pub fn allows_device_disk_direct(&self) -> bool {
         self.allow_gds
@@ -159,6 +172,11 @@ impl TransferCapabilities {
     /// Check if a direct path from Device to Remote is allowed.
     pub fn allows_device_remote_direct(&self) -> bool {
         self.allow_gpu_rdma
+    }
+
+    /// Check if POSIX I/O should be used for disk transfers.
+    pub fn use_posix_disk(&self) -> bool {
+        self.use_posix_disk
     }
 }
 
@@ -180,6 +198,7 @@ mod tests {
         let caps = TransferCapabilities::all_enabled();
         assert!(caps.allow_gds);
         assert!(caps.allow_gpu_rdma);
+        assert!(caps.use_posix_disk);
         assert!(caps.allows_device_disk_direct());
         assert!(caps.allows_device_remote_direct());
     }
@@ -188,10 +207,12 @@ mod tests {
     fn test_builder_pattern() {
         let caps = TransferCapabilities::new()
             .with_gds(true)
-            .with_gpu_rdma(false);
+            .with_gpu_rdma(false)
+            .with_posix(true);
 
         assert!(caps.allow_gds);
         assert!(!caps.allow_gpu_rdma);
+        assert!(caps.use_posix_disk);
     }
 
     #[test]
@@ -205,5 +226,10 @@ mod tests {
         let caps = TransferCapabilities::new().with_gpu_rdma(true);
         assert!(!caps.allows_device_disk_direct());
         assert!(caps.allows_device_remote_direct());
+
+        // Enable only POSIX
+        let caps = TransferCapabilities::new().with_posix(true);
+        assert!(caps.use_posix_disk());
+        assert!(!caps.allows_device_disk_direct());
     }
 }

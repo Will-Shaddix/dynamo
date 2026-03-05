@@ -6,6 +6,7 @@
 pub(super) mod cuda;
 mod memcpy;
 mod nixl;
+mod posix;
 
 use super::strategy::select_strategy;
 use super::strategy::{TransferPlan, TransferStrategy};
@@ -294,6 +295,22 @@ fn execute_direct_transfer(
                 src_block_ids,
                 dst_block_ids,
                 layer_range,
+                ctx,
+            )
+        }
+        TransferStrategy::PosixRead | TransferStrategy::PosixWrite => {
+            if cuda_stream.is_some() {
+                return Err(anyhow::anyhow!(
+                    "cuda_stream option is not supported for Posix strategies"
+                ));
+            }
+            posix::execute_posix_transfer(
+                src,
+                dst,
+                src_block_ids,
+                dst_block_ids,
+                layer_range,
+                strategy,
                 ctx,
             )
         }

@@ -21,10 +21,12 @@ use super::{
 
 use anyhow::{Result, anyhow, bail};
 use dynamo_memory::{
-    Buffer, DiskStorage, OffsetBuffer, StorageKind, SystemStorage, create_buffer,
+    Buffer, OffsetBuffer, StorageKind, SystemStorage, create_buffer,
     nixl::{MemType, NixlAgent, NixlDescriptor, register_with_nixl},
     prelude::{NixlCompatible, RegisteredView},
 };
+#[cfg(target_os = "linux")]
+use dynamo_memory::DiskStorage;
 #[allow(unused_imports)]
 use std::marker::PhantomData;
 use std::path::PathBuf;
@@ -53,6 +55,7 @@ enum AllocationKind {
     Device {
         device_id: u32,
     },
+    #[allow(dead_code)]
     Disk {
         path: Option<PathBuf>,
     },
@@ -465,7 +468,10 @@ fn allocate_regions(
         AllocationKind::Device { device_id } => {
             allocate_device_entry(reserve_size, agent, device_id)?
         }
+        #[cfg(target_os = "linux")]
         AllocationKind::Disk { path } => allocate_disk_entry(reserve_size, agent, path)?,
+        #[cfg(not(target_os = "linux"))]
+        AllocationKind::Disk { .. } => bail!("Disk allocation is only supported on Linux"),
     };
 
     create_offset_entries(base_entry, sizes, REGION_ALIGNMENT)
@@ -494,6 +500,7 @@ fn allocate_device_entry(size: usize, agent: &NixlAgent, device_id: u32) -> Resu
     register_storage(storage, agent)
 }
 
+#[cfg(target_os = "linux")]
 fn allocate_disk_entry(
     size: usize,
     agent: &NixlAgent,
